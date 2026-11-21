@@ -1,0 +1,64 @@
+# La matrice : elle rejoue l'installation du kit sur trois systèmes, à partir
+# d'une machine vierge (SPEC § 9). Elle dit où l'installation est prouvée.
+#
+# À chaque push sur main, et à la main depuis l'onglet Actions. Elle ne touche
+# à aucun service tiers : seuls GitHub et PyPI servent à installer.
+
+name: matrice
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Le strict nécessaire : lire le code. La matrice n'écrit rien dans le dépôt.
+permissions:
+  contents: read
+
+env:
+  # Le seul Python est celui que uv télécharge, comme sur une machine vierge :
+  # celui que l'image du système apporte est ignoré.
+  UV_PYTHON_PREFERENCE: only-managed
+  # Aucune dépendance ne se compile : un portable sans droits d'administrateur
+  # n'a pas de compilateur. Si une dépendance devait l'être, uv refuserait.
+  UV_NO_BUILD: "1"
+
+jobs:
+  systeme:
+    name: ${{ matrix.systeme }}
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 20
+    strategy:
+      # Un système en échec n'arrête pas les deux autres : on veut les trois résultats.
+      fail-fast: false
+      matrix:
+        systeme: [macos-latest, windows-latest, ubuntu-latest]
+
+    steps:
+      # Sous Windows, git convertit les fins de ligne comme sur le poste d'un
+      # étudiant. Le kit doit tourner malgré ce réglage.
+      - name: Régler git comme sur un poste Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf true
+
+      # Les actions sont épinglées par l'empreinte de leur commit, pas par une
+      # étiquette qu'on pourrait déplacer.
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # Aucun cache : chaque exécution repart de zéro.
+          enable-cache: false
+
+      - name: uv run kit installer
+        run: uv run kit installer
+
+      - name: uv run kit controle --hors-ligne
+        run: uv run kit controle --hors-ligne
+
+      - name: uv run pytest -q
+        run: uv run pytest -q
