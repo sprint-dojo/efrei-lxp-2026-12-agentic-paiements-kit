@@ -1,0 +1,27 @@
+[project]
+name = "agentic-paiements-kit"
+version = "0.1.0"
+description = "Kit de démarrage Agentic Payments : la base de travail des équipes, sur réseau de test."
+readme = "README.md"
+requires-python = "==3.12.*"
+# Aucune dépendance d'exécution : la bibliothèque standard de Python suffit.
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+# La commande `uv run kit …` appelle la fonction main de kit/cli.py.
+[project.scripts]
+kit = "kit.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+# Le paquet kit/ est à la racine du dépôt, pas dans un dossier src/.
+[tool.uv.build-backend]
+module-name = "kit"
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["kit/tests"]

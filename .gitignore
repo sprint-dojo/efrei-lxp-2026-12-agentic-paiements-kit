@@ -1,0 +1,14 @@
+# Environnement Python, recréé par uv à chaque `uv run`.
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Fichiers que les systèmes ajoutent d'eux-mêmes.
+.DS_Store
+Thumbs.db
+
+# Jamais de secret dans le dépôt : les clés vivent hors de ce dossier.
+.env
+
+# L'état du réseau local de cette machine : jamais versionné (SPEC § 5).
+local/
