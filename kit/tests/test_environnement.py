@@ -85,7 +85,7 @@ def test_gitignore():
 
 
 # Ce que le kit livre dans equipe/ : le travail d'exemple que l'équipe reprend (SPEC § 6).
-LIVRE_DANS_EQUIPE = ["reglages.toml"]
+LIVRE_DANS_EQUIPE = ["acheteur.py", "reglages.toml", "vendeur.py"]
 
 
 def test_equipe_livre():

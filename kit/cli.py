@@ -27,6 +27,9 @@ AIDE = """Kit Agentic Payments. Usage : uv run kit <commande>
   portefeuille solde <rôle>            affiche son solde
   portefeuille doter <rôle> <montant>  le crédite, sur le réseau local
   facilitator                          lance le facilitator de poche du réseau local
+  vendeur                              lance le vendeur de l'équipe, sur la machine seulement
+  payer <url>                          demande une ressource, la paie si elle est payante
+  essai                                joue la boucle entière : 402, paiement, règlement, 200
 
 --reseau <nom> choisit le réseau d'une commande ; sans lui, c'est celui de
 equipe/reglages.toml. Le kit ne connaît qu'un réseau : local.
@@ -154,6 +157,41 @@ def facilitator(arguments, options):
     return 0
 
 
+def vendeur(arguments, options):
+    """Lance le vendeur de l'équipe, au premier plan, jusqu'à Ctrl+C (SPEC § 5.4)."""
+    from kit import chargeur, essai, serveurs
+
+    try:
+        reglage = reglages.lire()
+        portefeuilles.adresse("vendeur")
+        serveurs.ouvrir(reglage.port_vendeur or 4021).close()  # un port pris se dit avant tout le reste
+        app = chargeur.charger("vendeur").app
+        chemin = essai.route_payante(app)
+    except (ValueError, serveurs.PortPris, chargeur.ChargementImpossible, essai.Echec) as erreur:
+        print(phrase(str(erreur)))
+        return 1
+    url = f"http://{serveurs.HOTE}:{reglage.port_vendeur or 4021}"
+    print(f"Vendeur de l'équipe, à l'écoute sur {url}, réseau {reglage.reseau.nom}.")
+    print(f"Route payante : {url}{chemin}, au prix de {reglage.prix}. Ctrl+C pour l'arrêter.")
+    if reglage.reseau is reseaux.LOCAL:
+        print("Le facilitator de poche doit tourner : uv run kit facilitator, dans un autre terminal.")
+    serveurs.servir(app, reglage.port_vendeur or 4021, detail="--detail" in options)
+    print("Vendeur arrêté.")
+    return 0
+
+
+def payer(arguments, options):
+    from kit import achat
+
+    return achat.commande(arguments, options)
+
+
+def essayer(arguments, options):
+    from kit import essai
+
+    return essai.commande(arguments, options)
+
+
 # Chaque verbe : la fonction qui le traite, les options qu'il accepte, et
 # s'il prend des arguments.
 VERBES = {
@@ -163,6 +201,9 @@ VERBES = {
     "pousser": (envoyer, ["--detail"], False),
     "portefeuille": (portefeuille, ["--reseau"], True),
     "facilitator": (facilitator, ["--reseau", "--detail"], False),
+    "vendeur": (vendeur, ["--reseau", "--detail"], False),
+    "payer": (payer, ["--reseau", "--detail"], True),
+    "essai": (essayer, ["--reseau", "--detail"], False),
 }
 
 

@@ -159,6 +159,13 @@ def controler(racine=RACINE, hors_ligne=False):
     ]
     for ligne in lignes:
         afficher(*ligne)
+    # L'essai demande les portefeuilles et un réseau valable : sans eux, les
+    # lignes en échec ci-dessus disent déjà quoi faire.
+    if all(bon for bon, _, _ in lignes[3:]):
+        from kit import essai
+
+        lignes.append(essai.controler(racine))
+        afficher(*lignes[-1])
     signaler_traces_non_poussees(racine)
     reussi = all(bon for bon, _, _ in lignes)
     print("RÉUSSITE" if reussi else "ÉCHEC")

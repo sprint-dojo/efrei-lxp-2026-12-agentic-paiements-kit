@@ -1,8 +1,9 @@
-# La matrice : elle rejoue l'installation du kit sur trois systèmes, à partir
-# d'une machine vierge (SPEC § 9). Elle dit où l'installation est prouvée.
+# La matrice : elle rejoue les commandes des lots 0 et 1a sur trois systèmes,
+# à partir d'une machine vierge (SPEC § 9). Elle dit où le kit est prouvé.
 #
 # À chaque push sur main, et à la main depuis l'onglet Actions. Elle ne touche
-# à aucun service tiers : seuls GitHub et PyPI servent à installer.
+# à aucun service tiers : seuls GitHub et PyPI servent à installer, et le
+# paiement de l'essai se fait sur le réseau local, dans la machine.
 
 name: matrice
 
@@ -76,6 +77,10 @@ jobs:
 
       - name: uv run kit controle --hors-ligne
         run: uv run kit controle --hors-ligne
+
+      # La boucle entière, sur le réseau local : aucune connexion hors de la machine.
+      - name: uv run kit essai --reseau local
+        run: uv run kit essai --reseau local
 
       - name: uv run pytest -q
         run: uv run pytest -q

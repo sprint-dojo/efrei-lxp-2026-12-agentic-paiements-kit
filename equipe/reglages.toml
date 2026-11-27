@@ -6,6 +6,14 @@
 # machine et ne demande aucune connexion.
 reseau = "local"
 
+[vendeur]
+# Le prix de la route payante, en dollars de test. Au-delà de 1 dollar,
+# l'acheteur refuse de payer : c'est le plafond par paiement que la
+# bibliothèque x402 pose par défaut, et le kit n'y touche pas.
+prix = "$0.01"
+# Le port où uv run kit vendeur écoute, sur la machine seulement.
+port = 4021
+
 # L'adresse du facilitator, réseau par réseau : celui à qui le vendeur confie
 # la vérification et le règlement des paiements. Pour le réseau local, c'est
 # le facilitator de poche, que uv run kit facilitator lance à cette adresse.

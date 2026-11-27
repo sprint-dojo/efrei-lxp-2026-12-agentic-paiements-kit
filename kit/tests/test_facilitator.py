@@ -208,8 +208,7 @@ def test_service_en_fond_rend_son_port(portefeuilles_dotes):
         port = service.port
     assert not service.fil.is_alive()
     # Le port est libre de nouveau : rien n'est resté derrière.
-    with socket.socket() as prise:
-        prise.bind(("127.0.0.1", port))
+    serveurs.ouvrir(port).close()
 
 
 def test_commande_facilitator_port_pris(monkeypatch, capsys):

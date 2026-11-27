@@ -3,7 +3,11 @@
 Le kit les lit à chaque commande ; en changer ne demande aucune ligne de code
 (SPEC § 5.2). Le réseau est celui de reglages.toml, sauf si une commande en
 choisit un autre par --reseau : le kit le note ici, par choisir_reseau(), et
-le vendeur comme l'acheteur le lisent par lire().
+le vendeur comme l'acheteur le lisent par lire(). L'essai, qui lance son
+propre facilitator sur un port libre, en note de même l'adresse.
+
+Lire les réglages inscrit aussi le jeton du réseau auprès de la bibliothèque
+x402 (reseaux.declarer_jeton) : le vendeur peut alors fixer son prix en dollars.
 """
 
 import tomllib
@@ -12,6 +16,7 @@ from dataclasses import dataclass
 from kit import RACINE, reseaux
 
 _reseau_choisi = None
+_facilitator_choisi = None
 
 
 class ReglagesIllisibles(ValueError):
@@ -32,6 +37,12 @@ def choisir_reseau(nom):
     _reseau_choisi = reseaux.choisir(nom) if nom else None
 
 
+def choisir_facilitator(url):
+    """L'adresse du facilitator que l'essai vient de lancer ; None : celle de reglages.toml."""
+    global _facilitator_choisi
+    _facilitator_choisi = url
+
+
 def lire(racine=RACINE):
     chemin = racine / "equipe" / "reglages.toml"
     try:
@@ -47,7 +58,8 @@ def lire(racine=RACINE):
             f"equipe/reglages.toml choisit le réseau {texte.get('reseau')!r}, qui n'est pas dans la liste du kit "
             f"({', '.join(reseaux.RESEAUX)}). Écris-y : reseau = \"local\""
         ) from None
-    facilitator = texte.get("facilitator", {}).get(reseau.nom)
+    reseaux.declarer_jeton(reseau)
+    facilitator = _facilitator_choisi or texte.get("facilitator", {}).get(reseau.nom)
     if not isinstance(facilitator, str):
         raise ReglagesIllisibles(
             f"equipe/reglages.toml ne donne pas l'adresse du facilitator du réseau {reseau.nom}, "

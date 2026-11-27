@@ -8,6 +8,7 @@ Deux façons :
   et le port est rendu en sortie du bloc.
 """
 
+import os
 import socket
 import threading
 import time
@@ -22,6 +23,11 @@ class PortPris(OSError):
 def ouvrir(port):
     """Une prise d'écoute sur 127.0.0.1 ; port 0 : un port libre, choisi par le système."""
     prise = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if os.name == "posix":
+        # Sous macOS et Linux, un port qu'on vient de quitter reste réservé une
+        # minute : sans cette option, relancer le vendeur aussitôt échouerait.
+        # Sous Windows, elle permettrait à un autre programme de prendre le port.
+        prise.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         prise.bind((HOTE, port))
     except OSError:
