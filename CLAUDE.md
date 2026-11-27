@@ -15,7 +15,7 @@ Lire `SPEC.md` avant toute modification. Elle fait foi. Si une demande contredit
 
 ## Sept règles qui ne se négocient pas
 
-1. **Rien qui révèle la suite.** Le dépôt ne contient ni le déroulé de la semaine, ni sujet, ni corrigé, ni rien sur ce qui se fera au-delà de ce que `SPEC.md` décrit. Ni dans le code, ni dans les tests, ni dans un commentaire, ni dans un message de commit.
+1. **Rien qui révèle la suite.** Le dépôt ne contient ni le déroulé de la semaine, ni sujet, ni corrigé, ni rien sur ce qui se fera au-delà de ce que `SPEC.md` décrit. Ni dans le code, ni dans les tests, ni dans un commentaire, ni dans un message de commit. Il ne contient aucun code d'attaque, et un test de sécurité n'y entre qu'après relecture par Adrien.
 2. **La frontière.** Rien du dépôt privé de production pédagogique n'entre ici. Ne jamais chercher, lire ou copier un fichier hors de ce dépôt, sauf ceux que le prompt nomme.
 3. **Aucune donnée personnelle.** Ni nom, ni prénom, ni identifiant GitHub, ni adresse de courriel, dans aucun fichier, aucune trace, aucun test.
 4. **Aucun secret.** La clé du modèle et les clés des portefeuilles vivent hors du dépôt. Elles ne sont jamais affichées, jamais journalisées, jamais écrites dans une trace. La signature d'une autorisation de paiement se traite comme un secret.
@@ -62,6 +62,7 @@ Celui de `SPEC.md`, défini en tête du fichier : vendeur, acheteur, facilitator
 ## Écrire pour ce public
 
 - Tout en français : code, noms, commentaires, messages. Les noms de fichiers, de dossiers, de fonctions et de variables sont en minuscules, sans accent ni espace. Les messages affichés gardent leurs accents.
+- Une exception : les noms de champs et les valeurs du schéma d'événement (SPEC § 7.1) restent en anglais. C'est un format d'échange, que d'autres outils que le kit savent lire.
 - Un message d'erreur dit ce qui ne va pas, puis quoi faire, en une ou deux phrases. Jamais de trace d'exécution Python brute devant un étudiant, sauf avec `--detail`.
 - Pas d'emoji, pas de couleur indispensable à la lecture.
 - Les codes de sortie comptent : 0 pour une réussite, 1 pour un échec. Les commandes de vérification en dépendent.
