@@ -20,7 +20,13 @@ env:
   # celui que l'image du système apporte est ignoré.
   UV_PYTHON_PREFERENCE: only-managed
   # Aucune dépendance ne se compile : un portable sans droits d'administrateur
-  # n'a pas de compilateur. Si une dépendance devait l'être, uv refuserait.
+  # n'a pas de compilateur, et les machines de GitHub en ont un. Avec cette
+  # variable, uv refuse de construire quoi que ce soit depuis les sources :
+  # l'installation échoue dès qu'une dépendance n'a pas de version précompilée
+  # pour le système. Le test test_uv_refuse_de_compiler vérifie, sur chaque
+  # système, que la variable est posée et que uv refuse bien ; le test
+  # test_aucune_dependance_a_compiler vérifie dans uv.lock les portables que
+  # la matrice n'a pas, dont les Mac à processeur Intel.
   UV_NO_BUILD: "1"
 
 jobs:
@@ -56,6 +62,17 @@ jobs:
 
       - name: uv run kit installer
         run: uv run kit installer
+
+      # Les commandes du lot 1a, dans l'ordre de SPEC § 9. Les portefeuilles
+      # sont ceux de la machine de GitHub, jetée après l'exécution.
+      - name: uv run kit portefeuille creer acheteur
+        run: uv run kit portefeuille creer acheteur
+
+      - name: uv run kit portefeuille creer vendeur
+        run: uv run kit portefeuille creer vendeur
+
+      - name: uv run kit portefeuille doter acheteur 5 --reseau local
+        run: uv run kit portefeuille doter acheteur 5 --reseau local
 
       - name: uv run kit controle --hors-ligne
         run: uv run kit controle --hors-ligne

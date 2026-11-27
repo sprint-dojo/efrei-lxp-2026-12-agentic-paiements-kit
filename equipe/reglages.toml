@@ -1,0 +1,13 @@
+# Les réglages de l'équipe. Le kit les lit à chaque commande : en changer ne
+# demande aucune ligne de code.
+
+# Le réseau des commandes du kit, quand --reseau n'est pas donné. Pour
+# l'instant, un seul existe : "local", le réseau de poche, qui tient sur la
+# machine et ne demande aucune connexion.
+reseau = "local"
+
+# L'adresse du facilitator, réseau par réseau : celui à qui le vendeur confie
+# la vérification et le règlement des paiements. Pour le réseau local, c'est
+# le facilitator de poche, que uv run kit facilitator lance à cette adresse.
+[facilitator]
+local = "http://127.0.0.1:4022"

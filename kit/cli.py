@@ -4,26 +4,37 @@ Codes de sortie : 0 pour une réussite, 1 pour un échec. Une erreur
 inattendue s'affiche en une phrase ; --detail montre la trace Python.
 """
 
+import logging
 import platform
 import re
 import sys
 import traceback
 from importlib.metadata import requires, version
 
-from kit import cle, controle, pousser
+from kit import cle, controle, portefeuilles, pousser, reglages, reseaux
 
 NOM_DU_PAQUET = "agentic-paiements-kit"
 
 AIDE = """Kit Agentic Payments. Usage : uv run kit <commande>
 
-  installer                 installe Python et les dépendances du kit ; ne demande rien
-  controle                  vérifie l'installation point par point
-  controle --hors-ligne     la même chose, sans sortir de la machine
-  cle                       enregistre ou remplace la clé du modèle
-  pousser                   envoie les traces vers le dépôt de l'équipe
+  installer                            installe Python et les dépendances du kit ; ne demande rien
+  controle                             vérifie l'installation point par point
+  controle --hors-ligne                la même chose, sans sortir de la machine
+  cle                                  enregistre ou remplace la clé du modèle
+  pousser                              envoie les traces vers le dépôt de l'équipe
+  portefeuille creer <rôle>            crée le portefeuille acheteur ou vendeur
+  portefeuille adresse <rôle>          affiche son adresse
+  portefeuille solde <rôle>            affiche son solde
+  portefeuille doter <rôle> <montant>  le crédite, sur le réseau local
+  facilitator                          lance le facilitator de poche du réseau local
 
+--reseau <nom> choisit le réseau d'une commande ; sans lui, c'est celui de
+equipe/reglages.toml. Le kit ne connaît qu'un réseau : local.
 Ajoute --detail à une commande pour voir le détail d'une erreur inattendue ;
 pour pousser, ce que git a répondu."""
+
+# Les options qui attendent une valeur : --reseau local.
+A_VALEUR = {"--reseau"}
 
 
 def regler_console():
@@ -31,6 +42,20 @@ def regler_console():
     for flux in (sys.stdout, sys.stderr):
         if hasattr(flux, "reconfigure"):
             flux.reconfigure(encoding="utf-8", errors="replace")
+
+
+def regler_journaux(detail):
+    """Les messages internes des bibliothèques, en anglais, ne s'affichent qu'avec --detail."""
+    if detail:
+        logging.basicConfig(level=logging.WARNING, format="  [%(name)s] %(message)s")
+    else:
+        for nom in ("x402", "web3", "httpx"):
+            logging.getLogger(nom).addHandler(logging.NullHandler())
+
+
+def phrase(texte):
+    """Une phrase commence par une majuscule."""
+    return texte[:1].upper() + texte[1:]
 
 
 def dependances():
@@ -48,7 +73,7 @@ def installer(arguments, options):
     print("Installation du kit Agentic Payments")
     print(f"  OK     Python {platform.python_version()}")
     print(f"  OK     dépendances : {', '.join(dependances()) or 'aucune, la bibliothèque standard suffit'}")
-    print("Installation terminée. Étape suivante : uv run kit controle")
+    print("Installation terminée. Étape suivante : uv run kit portefeuille creer acheteur")
     return 0
 
 
@@ -64,25 +89,103 @@ def envoyer(arguments, options):
     return pousser.pousser(detail="--detail" in options)
 
 
-# Chaque verbe : la fonction qui le traite, et les options qu'il accepte.
+USAGE_PORTEFEUILLE = (
+    "Usage : uv run kit portefeuille creer|adresse|solde <rôle>, ou doter <rôle> <montant>. "
+    f"Les rôles : {' et '.join(portefeuilles.ROLES)}."
+)
+
+
+def portefeuille(arguments, options):
+    """creer, adresse, solde, doter (SPEC § 5.1)."""
+    action, *reste = arguments or [""]
+    attendus = {"creer": 1, "adresse": 1, "solde": 1, "doter": 2}
+    if attendus.get(action) != len(reste):
+        print(USAGE_PORTEFEUILLE)
+        return 1
+    role = reste[0]
+    try:
+        if action == "creer":
+            adresse = portefeuilles.creer(role)
+            print(f"Portefeuille {role} créé. Son adresse : {adresse}")
+            print(f"Sa clé est rangée dans {portefeuilles.fichier(role)}, hors du dépôt ; elle ne s'affiche jamais.")
+            return 0
+        if action == "adresse":
+            print(portefeuilles.adresse(role))
+            return 0
+        reseau = reglages.lire().reseau
+        if action == "solde":
+            print(f"{role} : {portefeuilles.solde(role, reseau)} {reseau.symbole} sur le réseau {reseau.nom}")
+            return 0
+        try:
+            nouveau = portefeuilles.doter(role, reste[1], reseau)
+        except ValueError as erreur:
+            if isinstance(erreur, portefeuilles.PortefeuilleRefuse):
+                raise
+            print(f"Montant refusé : {erreur}. Écris par exemple : uv run kit portefeuille doter {role} 5")
+            return 1
+        print(f"{role} doté de {reste[1]} {reseau.symbole} sur le réseau {reseau.nom}. Solde : {nouveau} {reseau.symbole}")
+        return 0
+    except (portefeuilles.PortefeuilleRefuse, reglages.ReglagesIllisibles) as erreur:
+        print(phrase(str(erreur)))
+        return 1
+
+
+def facilitator(arguments, options):
+    """Lance le facilitator de poche, au premier plan, jusqu'à Ctrl+C (SPEC § 5.3)."""
+    from kit import facilitator as poche
+    from kit import serveurs
+
+    try:
+        reglage = reglages.lire()
+        if reglage.reseau is not reseaux.LOCAL:
+            print(f"Le facilitator de poche ne sert que le réseau local, pas {reglage.reseau.nom}. Relance avec --reseau local.")
+            return 1
+        _, port = poche.adresse_d_ecoute(reglage.facilitator)
+        prise = serveurs.ouvrir(port)  # un port pris se dit avant tout le reste
+        prise.close()
+    except (ValueError, serveurs.PortPris) as erreur:
+        print(phrase(str(erreur)))
+        return 1
+    application = poche.application(bavard=True)
+    print(f"Facilitator de poche du réseau local, à l'écoute sur {reglage.facilitator}.")
+    print("Il écrit les règlements dans local/registre.json. Ctrl+C pour l'arrêter.")
+    serveurs.servir(application, port, detail="--detail" in options)
+    print("Facilitator arrêté.")
+    return 0
+
+
+# Chaque verbe : la fonction qui le traite, les options qu'il accepte, et
+# s'il prend des arguments.
 VERBES = {
-    "installer": (installer, []),
-    "controle": (verifier, ["--hors-ligne"]),
-    "cle": (enregistrer_cle, []),
-    "pousser": (envoyer, ["--detail"]),
+    "installer": (installer, [], False),
+    "controle": (verifier, ["--hors-ligne", "--reseau"], False),
+    "cle": (enregistrer_cle, [], False),
+    "pousser": (envoyer, ["--detail"], False),
+    "portefeuille": (portefeuille, ["--reseau"], True),
+    "facilitator": (facilitator, ["--reseau", "--detail"], False),
 }
 
 
 def separer(verbe, mots, permises):
-    """(arguments, options) ; options vaut {nom : True}. Rend un message à la place si l'appel ne va pas."""
+    """(arguments, options) ; options vaut {nom : True ou valeur}. Rend un message à la place si l'appel ne va pas."""
     arguments, options = [], {}
-    for mot in mots:
+    mots = list(mots)
+    while mots:
+        mot = mots.pop(0)
         if not mot.startswith("--"):
             arguments.append(mot)
-        elif mot not in permises:
-            return f"Option inconnue pour {verbe} : {mot}. Lance uv run kit pour voir les options."
+            continue
+        nom, egal, valeur = mot.partition("=")
+        if nom not in permises:
+            return f"Option inconnue pour {verbe} : {nom}. Lance uv run kit pour voir les options."
+        if nom in A_VALEUR:
+            if not egal:
+                if not mots or mots[0].startswith("--"):
+                    return f"L'option {nom} attend une valeur, par exemple : {nom} local."
+                valeur = mots.pop(0)
+            options[nom] = valeur
         else:
-            options[mot] = True
+            options[nom] = True
     return arguments, options
 
 
@@ -91,6 +194,7 @@ def main(argv=None):
     arguments = sys.argv[1:] if argv is None else list(argv)
     detail = "--detail" in arguments
     arguments = [a for a in arguments if a != "--detail"]
+    regler_journaux(detail)
     if not arguments or arguments[0] in ("-h", "--help", "aide"):
         print(AIDE)
         return 0
@@ -99,20 +203,28 @@ def main(argv=None):
         print(f"Commande inconnue : {verbe}. Voici les commandes du kit.\n")
         print(AIDE)
         return 1
-    fonction, permises = VERBES[verbe]
+    fonction, permises, prend_des_arguments = VERBES[verbe]
     lus = separer(verbe, mots, permises)
     if isinstance(lus, str):
         print(lus)
         return 1
-    if lus[0]:
+    if lus[0] and not prend_des_arguments:
         print(f"Argument en trop pour {verbe} : {' '.join(lus[0])}. Lance uv run kit pour voir l'usage.")
         return 1
     if detail and "--detail" in permises:
         lus[1]["--detail"] = True  # ce verbe s'en sert aussi : pousser y montre ce que git a répondu
     try:
+        reglages.choisir_reseau(lus[1].get("--reseau"))
+    except reseaux.ReseauRefuse as refus:
+        print(f"Réseau refusé : {refus}")
+        return 1
+    try:
         return fonction(*lus)
     except KeyboardInterrupt:
         print("\nInterrompu.")
+        return 1
+    except reseaux.ReseauRefuse as refus:
+        print(f"Réseau refusé : {refus}")
         return 1
     except Exception as erreur:
         if detail:
@@ -121,3 +233,5 @@ def main(argv=None):
             print(f"Erreur inattendue : {erreur}")
             print("Relance la même commande avec --detail, et montre le résultat à l'animateur.")
         return 1
+    finally:
+        reglages.choisir_reseau(None)

@@ -6,6 +6,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tomllib
 
 import pytest
@@ -29,7 +30,7 @@ def fichiers_publies():
 # --- Les quatre pièges d'environnement (SPEC § 5.6) ------------------------------
 
 
-def test_chemin_avec_espaces_et_accents(tmp_path):
+def test_chemin_avec_espaces_et_accents(tmp_path, portefeuilles_dotes):
     dossier = copier_kit(tmp_path / "Dossier de l'élève" / "kit à tester")
     for commande in (["installer"], ["controle", "--hors-ligne"]):
         code, sortie = lancer_kit(dossier, *commande)
@@ -47,7 +48,7 @@ def test_affichage_des_accents(tmp_path):
     assert "vérifie l'installation" in sortie
 
 
-def test_fins_de_ligne(tmp_path):
+def test_fins_de_ligne(tmp_path, portefeuilles_dotes):
     # .gitattributes range tout fichier texte en LF ; un poste Windows peut
     # pourtant en extraire une copie en CRLF : le kit la lit de la même façon.
     regles = (RACINE / ".gitattributes").read_text(encoding="utf-8").splitlines()
@@ -60,7 +61,7 @@ def test_fins_de_ligne(tmp_path):
     assert "équipe : accueil" in sortie
 
 
-def test_dossier_sans_git(tmp_path):
+def test_dossier_sans_git(tmp_path, portefeuilles_dotes):
     dossier = copier_kit(tmp_path / "archive")
     env = os.environ.copy()
     env["GIT_CEILING_DIRECTORIES"] = str(tmp_path)  # git ne cherche pas de dépôt plus haut
@@ -83,25 +84,104 @@ def test_gitignore():
         assert motif in motifs
 
 
-def test_equipe_livre_vide():
-    # equipe/ appartient aux équipes : le kit le livre vide, avec de quoi exister dans git.
-    assert sorted(f.name for f in (RACINE / "equipe").iterdir() if f.name != "__pycache__") == [".gitkeep"]
+# Ce que le kit livre dans equipe/ : le travail d'exemple que l'équipe reprend (SPEC § 6).
+LIVRE_DANS_EQUIPE = ["reglages.toml"]
+
+
+def test_equipe_livre():
+    assert sorted(f.name for f in (RACINE / "equipe").iterdir() if f.name != "__pycache__") == LIVRE_DANS_EQUIPE
+
+
+# Les dépendances d'exécution, et elles seules (CLAUDE.md, règle 6).
+DEPENDANCES = ["x402[evm,httpx]==2.29.0", "fastapi>=0.162.0", "uvicorn>=0.54.0"]
+
+# Les portables des étudiants. Sur chacun, tout paquet qu'il installe doit
+# exister précompilé pour Python 3.12 : sans droits d'administrateur, pas de
+# compilateur (SPEC § 2). La matrice ne prouve que trois de ces machines :
+# celles de GitHub ont un processeur Apple sous macOS, Intel ailleurs.
+PORTABLES = {
+    "macOS, processeur Apple": ({"sys_platform": "darwin", "platform_machine": "arm64"}, r"macosx_\d+_\d+_(arm64|universal2)"),
+    "macOS, processeur Intel": ({"sys_platform": "darwin", "platform_machine": "x86_64"}, r"macosx_\d+_\d+_(x86_64|universal2|intel)"),
+    "Windows": ({"sys_platform": "win32", "platform_machine": "AMD64"}, r"win_amd64"),
+    "Linux": ({"sys_platform": "linux", "platform_machine": "x86_64"}, r"manylinux[^-]*_x86_64"),
+}
+
+
+def lire_verrou():
+    return tomllib.loads((RACINE / "uv.lock").read_text(encoding="utf-8"))["package"]
 
 
 def test_dependances_figees():
     projet = tomllib.loads((RACINE / "pyproject.toml").read_text(encoding="utf-8"))
-    assert projet["project"]["dependencies"] == []
+    assert projet["project"]["dependencies"] == DEPENDANCES
     assert projet["dependency-groups"] == {"dev": ["pytest"]}
-    verrou = tomllib.loads((RACINE / "uv.lock").read_text(encoding="utf-8"))
-    (kit,) = [paquet for paquet in verrou["package"] if paquet["name"] == projet["project"]["name"]]
-    assert kit.get("dependencies", []) == []
+    paquets = {paquet["name"]: paquet for paquet in lire_verrou()}
+    kit = paquets[projet["project"]["name"]]
+    assert sorted(d["name"] for d in kit["dependencies"]) == ["fastapi", "uvicorn", "x402"]
     assert [d["name"] for d in kit["dev-dependencies"]["dev"]] == ["pytest"]
-    # Aucune dépendance ne se compile : chaque paquet du verrouillage a une roue
-    # pour toutes les plateformes (SPEC § 2).
-    for paquet in verrou["package"]:
-        if paquet is not kit:
-            assert any(roue["url"].endswith("-none-any.whl") for roue in paquet["wheels"]), paquet["name"]
+    # La version de la bibliothèque du protocole ne monte que sur décision.
+    assert paquets["x402"]["version"] == "2.29.0"
     assert (RACINE / ".python-version").read_text(encoding="utf-8").strip() == "3.12"
+
+
+def test_aucune_dependance_a_compiler():
+    from packaging.markers import Marker
+
+    paquets = lire_verrou()
+    # Qui demande chaque paquet, et à quelle condition : pywin32 n'est demandé que sous Windows.
+    conditions = {}
+    for paquet in paquets:
+        listes = [paquet.get("dependencies", [])]
+        listes += list(paquet.get("optional-dependencies", {}).values()) + list(paquet.get("dev-dependencies", {}).values())
+        for liste in listes:
+            for dependance in liste:
+                conditions.setdefault(dependance["name"], []).append(dependance.get("marker"))
+    for paquet in paquets:
+        if paquet["name"] == "agentic-paiements-kit":
+            continue
+        roues = [roue["url"].rsplit("/", 1)[1] for roue in paquet.get("wheels", [])]
+        if any(roue.endswith("-none-any.whl") for roue in roues):
+            continue  # du Python seul : il va partout
+        pour_312 = [roue for roue in roues if "-cp312-" in roue or "-abi3-" in roue]
+        for portable, (machine, motif) in PORTABLES.items():
+            env = {"python_version": "3.12", "python_full_version": "3.12.0", "implementation_name": "cpython",
+                   "platform_python_implementation": "CPython", "extra": "", **machine}
+            if not any(m is None or Marker(m).evaluate(env) for m in conditions.get(paquet["name"], [None])):
+                continue  # ce portable ne l'installe pas
+            assert any(re.search(motif, roue) for roue in pour_312), (
+                f"{paquet['name']} {paquet['version']} n'a pas de version précompilée pour {portable}"
+            )
+
+
+def test_uv_refuse_de_compiler(tmp_path):
+    """La garde de la matrice : avec UV_NO_BUILD, uv refuse de compiler, même là où un compilateur existe.
+
+    Un paquet témoin, livré en sources seulement : pour l'installer, il
+    faudrait le construire. uv refuse, sans rien télécharger. La matrice pose
+    cette variable pour toute son exécution : l'installation du kit y échoue
+    dès qu'une dépendance n'a pas de version précompilée pour le système.
+    """
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv introuvable sur cette machine")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        assert os.environ.get("UV_NO_BUILD") == "1", "la matrice doit poser UV_NO_BUILD"
+    temoin = tmp_path / "temoin"
+    (temoin / "src" / "temoin_a_compiler").mkdir(parents=True)
+    (temoin / "src" / "temoin_a_compiler" / "__init__.py").write_text("", encoding="utf-8")
+    (temoin / "pyproject.toml").write_text(
+        '[project]\nname = "temoin-a-compiler"\nversion = "0.0.1"\n\n'
+        '[build-system]\nrequires = ["uv_build>=0.9,<0.14"]\nbuild-backend = "uv_build"\n',
+        encoding="utf-8",
+    )
+    resultat = subprocess.run(
+        [uv, "run", "--offline", "--no-project", "--isolated", "--python", sys.executable,
+         "--with", str(temoin), "python", "-c", "pass"],
+        cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+        env={**os.environ, "UV_NO_BUILD": "1"},
+    )
+    assert resultat.returncode != 0
+    assert "Building source distributions is disabled" in resultat.stderr, resultat.stderr
 
 
 def test_fichiers_texte_ouverts_en_utf8():

@@ -398,7 +398,7 @@ def test_controle_signale_les_traces_non_poussees(equipe, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_traces_non_poussees_ne_font_pas_echouer_le_controle(monkeypatch, capsys):
+def test_traces_non_poussees_ne_font_pas_echouer_le_controle(portefeuilles_dotes, monkeypatch, capsys):
     monkeypatch.setattr(pousser, "traces_non_poussees", lambda racine: ["traces/exemples/2026-12-14/x.json"])
     assert controle.controler(hors_ligne=True) == 0
     sortie = capsys.readouterr().out

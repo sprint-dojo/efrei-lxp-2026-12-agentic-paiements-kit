@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import tomllib
 
-from kit import RACINE, cle, pousser
+from kit import RACINE, cle, portefeuilles, pousser, reglages, reseaux
 
 # « accueil » avant la constitution des équipes, puis « equipe-1 » à « equipe-19 » (SPEC § 7.2).
 EQUIPE_VALIDE = re.compile(r"accueil|equipe-(?:1[0-9]|[1-9])")
@@ -71,27 +71,63 @@ def verifier_secrets(racine):
 
     Une clé de modèle se reconnaît à sa forme. La clé enregistrée sur cette
     machine se cherche aussi telle quelle, même si sa forme est inattendue.
+    Une clé de portefeuille n'a pas de forme à elle : une empreinte de
+    transaction a la même. Elle se cherche donc par comparaison exacte avec les
+    portefeuilles de cette machine.
     """
     noms = fichiers_du_depot(racine)
     if noms is None:
         return True, "secret dans le dépôt : pas de dépôt git ici, rien ne peut partir dans un commit", None
     en_usage = cle.lire()
-    suspects = []
+    de_portefeuille = portefeuilles.cles_de_la_machine()
+    modele, portefeuille = [], []
     for nom in noms:
         try:
             texte = (racine / nom).read_bytes().decode("utf-8", errors="ignore")
         except OSError:
             continue  # un fichier supprimé, pas encore enregistré
         if cle.MOTIF_CLE.search(texte) or (en_usage and len(en_usage) >= 8 and en_usage in texte):
-            suspects.append(nom)
-    if suspects:
+            modele.append(nom)
+        elif any(une_cle.lower() in texte.lower() for une_cle in de_portefeuille):
+            portefeuille.append(nom)
+    if modele:
         return (
             False,
-            f"secret dans le dépôt : {', '.join(suspects)} contient ce qui ressemble à une clé du modèle.",
+            f"secret dans le dépôt : {', '.join(modele)} contient ce qui ressemble à une clé du modèle.",
             "retire la clé de ce fichier avant tout commit ; elle vit dans ton dossier personnel, "
             "où uv run kit cle la range. Si elle est déjà poussée, préviens l'animateur : elle doit être révoquée.",
         )
+    if portefeuille:
+        return (
+            False,
+            f"secret dans le dépôt : {', '.join(portefeuille)} contient la clé d'un portefeuille de cette machine.",
+            "retire-la de ce fichier avant tout commit : elle vit dans ton dossier personnel, hors du dépôt. "
+            "Si elle est déjà poussée, préviens l'animateur.",
+        )
     return True, f"secret dans le dépôt : aucun, dans les {len(noms)} fichiers suivis ou prêts à l'être", None
+
+
+def verifier_portefeuilles():
+    """Les deux portefeuilles de test existent sur cette machine (SPEC § 4)."""
+    absents = [role for role in portefeuilles.ROLES if not portefeuilles.existe(role)]
+    if absents:
+        commandes = " puis ".join(f"uv run kit portefeuille creer {role}" for role in absents)
+        quoi = " et ".join(absents)
+        return False, f"portefeuilles : {quoi} {'absents' if len(absents) > 1 else 'absent'} de cette machine.", f"lance {commandes}."
+    try:
+        adresses = [f"{role} {portefeuilles.adresse(role)}" for role in portefeuilles.ROLES]
+    except portefeuilles.PortefeuilleRefuse as refus:
+        return False, "portefeuilles : un fichier de clé ne se lit pas.", str(refus)
+    return True, f"portefeuilles : {', '.join(adresses)}", None
+
+
+def verifier_reseau(racine):
+    """Le réseau choisi est dans la liste fermée du kit (SPEC § 5.2)."""
+    try:
+        reseau = reglages.lire(racine).reseau
+    except (reseaux.ReseauRefuse, reglages.ReglagesIllisibles) as refus:
+        return False, "réseau : hors de la liste du kit, ou réglages illisibles.", str(refus)
+    return True, f"réseau : {reseau.nom}, dans la liste du kit ({reseau.identifiant})", None
 
 
 def signaler_traces_non_poussees(racine):
@@ -114,10 +150,13 @@ def controler(racine=RACINE, hors_ligne=False):
     """Fait toutes les vérifications, les affiche, rend 0 (réussite) ou 1 (échec).
 
     hors_ligne : aucune vérification ne sort de la machine. Celles d'aujourd'hui
-    n'en sortent jamais : l'option est acceptée, et le restera.
+    n'en sortent jamais, le réseau local compris : l'option est acceptée, et le restera.
     """
     print("Contrôle du kit Agentic Payments")
-    lignes = [verifier_equipe(racine), verifier_traces(racine), verifier_secrets(racine)]
+    lignes = [
+        verifier_equipe(racine), verifier_traces(racine), verifier_secrets(racine),
+        verifier_portefeuilles(), verifier_reseau(racine),
+    ]
     for ligne in lignes:
         afficher(*ligne)
     signaler_traces_non_poussees(racine)

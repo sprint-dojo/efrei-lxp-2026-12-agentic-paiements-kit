@@ -101,7 +101,7 @@ def test_installer_ne_demande_rien(monkeypatch, capsys):
     assert not cle.fichier().exists()
 
 
-def test_controle_sans_cle_reussit(capsys):
+def test_controle_sans_cle_reussit(portefeuilles_dotes, capsys):
     # Aucune commande du lot 0 n'exige la clé du modèle (SPEC § 4).
     assert cle.lire() is None
     assert controle.controler(RACINE, hors_ligne=True) == 0

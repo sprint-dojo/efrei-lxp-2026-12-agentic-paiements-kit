@@ -1,7 +1,8 @@
 """Outils communs aux tests : copier le kit ailleurs et l'y faire tourner, garder la machine.
 
-Chaque test a son propre faux dossier personnel, vide : aucun ne lit ni
-n'écrit les clés réelles de la machine. Un garde-réseau fait échouer toute
+Chaque test a son propre faux dossier personnel, vide, et son propre registre
+du réseau local : aucun ne lit ni n'écrit les clés réelles de la machine, ni
+ses portefeuilles, ni son réseau local. Un garde-réseau fait échouer toute
 connexion hors de la machine ; les connexions locales restent permises
 (SPEC § 5.6).
 """
@@ -16,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from kit import RACINE, cle
+from kit import RACINE, cle, portefeuilles, reglages, registre
+from kit.reseaux import LOCAL
 
 # Une fausse clé, construite par morceaux : aucun fichier du dépôt ne contient
 # le motif d'une clé en toutes lettres.
@@ -37,6 +39,7 @@ LANCEUR = (
 def copier_kit(destination):
     """Copie dans destination ce qu'il faut pour faire tourner le kit, sans .git."""
     shutil.copytree(RACINE / "kit", destination / "kit", ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    shutil.copytree(RACINE / "equipe", destination / "equipe", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(RACINE / "equipe.toml", destination / "equipe.toml")
     return destination
 
@@ -55,19 +58,31 @@ def lancer_kit(dossier, *arguments, env=None):
 
 @pytest.fixture(autouse=True)
 def faux_dossier_personnel(tmp_path, monkeypatch):
-    """Chaque test a son propre dossier personnel, vide, et aucune variable de clé.
+    """Chaque test a son propre dossier personnel, vide, son propre registre, et aucune variable de clé.
 
     HOME sert sous macOS et Linux, USERPROFILE sous Windows : le kit lancé par
-    lancer_kit, et git, voient le même faux dossier.
+    lancer_kit, et git, voient le même faux dossier. La variable du registre
+    passe de même aux commandes lancées par lancer_kit.
     """
     maison = tmp_path / "maison"
     maison.mkdir()
     monkeypatch.setenv("HOME", str(maison))
     monkeypatch.setenv("USERPROFILE", str(maison))
+    monkeypatch.setenv(registre.VARIABLE, str(tmp_path / "local"))
     monkeypatch.setattr(cle, "interactif", lambda: False)
     monkeypatch.delenv(cle.VARIABLE, raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    return maison
+    reglages.choisir_reseau(None)
+    yield maison
+    reglages.choisir_reseau(None)
+
+
+@pytest.fixture
+def portefeuilles_dotes():
+    """Les deux portefeuilles, dans le faux dossier personnel ; l'acheteur doté de 5 sur le réseau local du test."""
+    adresses = {role: portefeuilles.creer(role) for role in portefeuilles.ROLES}
+    portefeuilles.doter("acheteur", "5", LOCAL)
+    return adresses
 
 
 @pytest.fixture

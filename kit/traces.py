@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from kit import RACINE, cle
+from kit import RACINE, cle, portefeuilles
 from kit.cle import MOTIF_CLE
 from kit.controle import EQUIPE_VALIDE
 
@@ -92,7 +92,11 @@ def nom_utilisateur():
 
 
 def anonymiser(texte):
-    """Remplace le dossier personnel par ~, le nom d'utilisateur par <utilisateur>, toute clé par <clé>."""
+    """Remplace le dossier personnel par ~, le nom d'utilisateur par <utilisateur>, toute clé par <clé>.
+
+    Les clés des portefeuilles de la machine se cherchent telles quelles :
+    rien ne les distingue, par leur forme, d'une empreinte de transaction.
+    """
     dossier = dossier_personnel()
     parties = [re.escape(partie) for partie in re.split(r"[\\/]+", dossier or "") if partie]
     if parties:
@@ -101,9 +105,9 @@ def anonymiser(texte):
         texte = re.sub(motif, "~", texte, flags=re.IGNORECASE)
     texte = MOTIF_CLE.sub("<clé>", texte)
     # Les clés en usage, même si elles n'ont pas la forme attendue.
-    for en_usage in (cle.lire(), os.environ.get("ANTHROPIC_API_KEY", "").strip()):
+    for en_usage in (cle.lire(), os.environ.get("ANTHROPIC_API_KEY", "").strip(), *portefeuilles.cles_de_la_machine()):
         if en_usage and len(en_usage) >= 8:
-            texte = texte.replace(en_usage, "<clé>")
+            texte = re.sub(re.escape(en_usage), "<clé>", texte, flags=re.IGNORECASE)
     utilisateur = nom_utilisateur()
     if utilisateur and len(utilisateur) >= 2:  # en mot entier : « a » n'efface pas tous les « a »
         texte = re.sub(rf"(?<!\w){re.escape(utilisateur)}(?!\w)", "<utilisateur>", texte, flags=re.IGNORECASE)

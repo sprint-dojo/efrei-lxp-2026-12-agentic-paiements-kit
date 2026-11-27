@@ -4,8 +4,16 @@ version = "0.1.0"
 description = "Kit de démarrage Agentic Payments : la base de travail des équipes, sur réseau de test."
 readme = "README.md"
 requires-python = "==3.12.*"
-# Aucune dépendance d'exécution : la bibliothèque standard de Python suffit.
-dependencies = []
+# Trois dépendances d'exécution, figées par uv.lock (SPEC § 2).
+dependencies = [
+    # La bibliothèque officielle du protocole x402 : evm pour signer et vérifier
+    # une autorisation, httpx pour parler HTTP. Sa version ne monte que sur décision.
+    "x402[evm,httpx]==2.29.0",
+    # Le service web du vendeur et du facilitator de poche, comme dans les
+    # exemples de la bibliothèque. Le plancher est celui que x402 demande.
+    "fastapi>=0.162.0",
+    "uvicorn>=0.54.0",
+]
 
 [dependency-groups]
 dev = ["pytest"]
@@ -22,6 +30,12 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "kit"
 module-root = ""
+
+[tool.uv]
+# ckzg, tiré par eth-account, ne publie plus de version précompilée pour les
+# Mac à processeur Intel depuis sa version 2.1.6 : un tel Mac devrait la
+# compiler. La 2.1.5 en a une. Le kit ne s'en sert pas lui-même.
+constraint-dependencies = ["ckzg<2.1.6"]
 
 [tool.pytest.ini_options]
 testpaths = ["kit/tests"]

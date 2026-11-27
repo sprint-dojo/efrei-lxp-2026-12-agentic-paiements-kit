@@ -16,11 +16,15 @@ def derniere_ligne(texte):
     return texte.strip().splitlines()[-1]
 
 
-def test_controle_hors_ligne_reussit(capsys):
+def test_controle_hors_ligne_reussit(portefeuilles_dotes, capsys):
     assert cli.main(["controle", "--hors-ligne"]) == 0
     sortie = capsys.readouterr().out
     assert derniere_ligne(sortie) == "RÉUSSITE"
-    for point in ("équipe : accueil", "traces : dossier traces/ inscriptible", "secret dans le dépôt : "):
+    for point in (
+        "équipe : accueil", "traces : dossier traces/ inscriptible", "secret dans le dépôt : ",
+        f"portefeuilles : acheteur {portefeuilles_dotes['acheteur']}, vendeur {portefeuilles_dotes['vendeur']}",
+        "réseau : local, dans la liste du kit (eip155:402402)",
+    ):
         assert point in sortie
 
 
@@ -58,7 +62,7 @@ def test_installer_reussit(capsys):
     assert cli.main(["installer"]) == 0
     sortie = capsys.readouterr().out
     assert "OK     Python 3.12." in sortie
-    assert "Étape suivante : uv run kit controle" in sortie
+    assert "Étape suivante : uv run kit portefeuille creer acheteur" in sortie
 
 
 def test_aide_et_codes_de_sortie(capsys):
@@ -94,7 +98,7 @@ def test_traces_non_inscriptibles(copie, capsys):
     assert derniere_ligne(sortie) == "ÉCHEC"
 
 
-def test_controle_ne_laisse_aucun_fichier(copie, capsys):
+def test_controle_ne_laisse_aucun_fichier(copie, portefeuilles_dotes, capsys):
     assert controle.controler(copie, hors_ligne=True) == 0
     assert "traces : dossier traces/ inscriptible" in capsys.readouterr().out
     assert list((copie / "traces").iterdir()) == []
