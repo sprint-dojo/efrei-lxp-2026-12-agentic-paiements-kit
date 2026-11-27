@@ -1,12 +1,14 @@
 # SPEC : kit de démarrage Agentic Payments
 
-Semaine du 14 au 18 décembre 2026. Version 0, du 21 novembre 2026.
+Semaine du 14 au 18 décembre 2026. Version 1, du 27 novembre 2026.
 
 **Marqueurs.** [Décision] : arbitré par Adrien, avec la date. [Fait] : vérifié, avec la source et la date de lecture. [Hypothèse] : à confirmer, et par quoi. Tout le reste est une proposition du chef de projet, qui devient décision quand Adrien valide cette spec.
 
 **Publiable.** Cette spec vit à la racine du dépôt du kit, que les étudiants liront. Elle ne décrit pas le déroulé de la semaine et n'annonce rien de ce qui s'y fera au-delà du kit lui-même.
 
-**Portée de la version 0.** Le socle : installer, contrôler, créer un portefeuille de test, et faire aboutir un paiement entre un acheteur et un vendeur, d'abord sans réseau, puis sur un réseau de test. L'agent qui paie arrive au lot 2, spécifié dans la version suivante.
+**Ce qui change depuis la version 0.** Les traces de paiement portent leurs événements dans un schéma de journal fixe (§ 7.1). Le lot 0 est accepté, et le calendrier des lots suivants est mis à jour (§ 10).
+
+**Portée.** Le socle : installer, contrôler, créer un portefeuille de test, et faire aboutir un paiement entre un acheteur et un vendeur, d'abord sans réseau, puis sur un réseau de test. L'agent qui paie arrive au lot 2, spécifié dans la version suivante.
 
 **Origine.** [Décision, 21/11/2026] Un kit sert de base de travail aux étudiants, inspiré de celui de la semaine AllergyLab (`efrei-lxp-2026-11-allergylab-kit`). Cette spec suit le plan de la sienne, section par section. Ce qui ne dépendait pas du thème est repris : une commande unique, un contrôle d'installation, des secrets hors du dépôt, des traces écrites par le kit, une matrice sur trois systèmes.
 
@@ -18,6 +20,7 @@ Semaine du 14 au 18 décembre 2026. Version 0, du 21 novembre 2026.
 - **Portefeuille** : une clé privée et l'adresse qui en découle. Ici, toujours un portefeuille de test, créé par le kit.
 - **Réseau de test** : un réseau public dont les jetons n'ont aucune valeur. **Réseau local** : le réseau de poche du kit, qui tient sur la machine et ne demande aucune connexion.
 - **Reçu** : ce que le vendeur renvoie quand le paiement est réglé.
+- **Événement** : une étape d'un appel payant, écrite au journal : la demande, le paiement, la livraison.
 - **Trace** : ce que le kit écrit à chaque exécution. **État** : une copie datée du travail de l'équipe.
 
 ## 1. Le scénario qui juge
@@ -184,16 +187,38 @@ Les traces se collectent pendant la semaine, jamais après, et le kit les produi
 
 | Déclencheur | Écrit dans | Contenu |
 |---|---|---|
-| chaque `kit payer`, chaque `kit essai` | `traces/paiements/<jour>/` | horodatage, équipe, état, réseau, nom d'hôte du facilitator, ressource demandée, statut, montant, jeton, adresse du payeur, adresse du destinataire, identifiant du paiement, transaction, durée, erreur éventuelle |
+| chaque `kit payer`, chaque `kit essai` | `traces/paiements/<jour>/` | les champs communs à toutes les traces, puis `evenements` : la liste des événements de l'appel, au schéma ci-dessous |
 | chaque état nouveau de `equipe/` | `traces/etats/<empreinte>/` | copie de `vendeur.py`, `acheteur.py`, `reglages.toml` |
 
 Chaque trace cite l'empreinte de l'état qui l'a produite, le commit git s'il y en a un, et la version de son propre format. L'écriture a lieu même si l'exécution échoue ou est interrompue.
+
+**Le schéma d'un événement.** Chaque événement est un objet JSON aux champs fixes. Leurs noms sont en anglais : c'est un format d'échange, que d'autres outils que le kit savent lire.
+
+| Champ | Contenu |
+|---|---|
+| `ts` | horodatage UTC, à la milliseconde |
+| `event` | `request`, `payment` ou `delivery` ; `refund` et `policy` sont réservés |
+| `call_id` | identifiant de l'appel, tiré par l'acheteur et transmis au vendeur |
+| `agent_id` | l'identifiant d'équipe et le rôle, par exemple `accueil/acheteur` ; jamais un nom |
+| `payer`, `payee` | l'adresse qui paie, l'adresse qui reçoit |
+| `resource` | le point d'accès appelé |
+| `scheme` | le schéma de paiement du protocole ; `exact` dans cette version |
+| `network` | l'identifiant du réseau |
+| `asset`, `amount` | le jeton et le montant, en unités lisibles |
+| `payment_status` | l'état du paiement, dans les termes du protocole |
+| `tx_hash` | la transaction de règlement, s'il y en a une |
+| `http_status`, `delivery` | le code HTTP ; la livraison : `delivered`, `timeout` ou `error` |
+| `latency_ms` | la durée de l'appel |
+| `response_sha256` | l'empreinte de la réponse, vide si rien n'a été livré |
+| `detail` | texte libre : un message d'erreur, une précision |
+
+Un champ sans objet pour un événement reste vide. Un `kit payer` qui aboutit écrit trois événements : la demande qui reçoit le 402, le paiement, la livraison.
 
 ### 7.2 Rien qui porte un nom, aucun secret
 
 - L'équipe s'appelle `accueil` (avant la constitution des équipes) ou `equipe-` suivi d'un nombre de 1 à 19. Tout autre identifiant fait échouer `controle`. Le kit ne connaît pas le nombre d'équipes, qui dépend d'un effectif encore inconnu.
 - Les champs forment une liste fermée. Ni nom d'utilisateur, ni nom de machine, ni auteur git.
-- Avant toute écriture, le chemin du dossier personnel, le nom d'utilisateur du système et tout motif de clé de modèle sont remplacés. Un test le vérifie.
+- Avant toute écriture, le chemin du dossier personnel, le nom d'utilisateur du système et tout motif de clé de modèle sont remplacés, champ `detail` compris. Un test le vérifie.
 - Une trace ne contient jamais une clé, ni la signature d'une autorisation, ni l'en-tête qui la porte.
 - La recherche d'un secret dans le dépôt se fait de deux façons : par motif pour une clé de modèle, dont la forme se reconnaît ; par comparaison exacte avec les clés de la machine pour un portefeuille, parce qu'une transaction a la même forme qu'une clé.
 - [Hypothèse, à trancher par Adrien] l'adresse d'un portefeuille de test figure dans la trace : un journal de paiements sans adresses ne prouve rien. C'est un identifiant technique, durable pour une machine, qui ne porte aucun nom ; sur le réseau de test, il est de toute façon public.
@@ -266,10 +291,10 @@ uv run kit essai --reseau local
 
 | Lot | Contenu | Accepté au plus tard |
 |---|---|---|
-| 0 | Socle repris d'AllergyLab : `installer`, `controle`, `cle`, `pousser`, traces d'états, tests, matrice | dimanche 22 novembre |
-| 1a | Portefeuilles, facilitator de poche, vendeur et acheteur d'exemple, `payer`, `essai`, traces de paiement | mardi 24 novembre |
-| 1b | La même boucle sur le réseau de test, avec le facilitator public | jeudi 26 novembre |
-| 2 | L'agent qui paie, spécifié dans la version suivante | lundi 30 novembre |
+| 0 | Socle repris d'AllergyLab : `installer`, `controle`, `cle`, `pousser`, traces d'états, tests, matrice | accepté le 27 novembre |
+| 1a | Portefeuilles, facilitator de poche, vendeur et acheteur d'exemple, `payer`, `essai`, traces de paiement | lundi 30 novembre |
+| 1b | La même boucle sur le réseau de test, avec le facilitator public | mercredi 2 décembre |
+| 2 | L'agent qui paie, spécifié dans la version suivante | lundi 7 décembre |
 
 Si le temps manque, on sacrifie dans cet ordre : `solde` sur le réseau de test (un explorateur public le donne), puis la commande `facilitator` à part (l'essai le lance lui-même). Jamais `controle`, jamais les traces de paiement, jamais le réseau local.
 
@@ -287,7 +312,7 @@ Reporté sans date : le `.devcontainer`.
 8. Des équipes voudront TypeScript : le protocole le permet, le kit ne le porte pas.
 9. Le terminal intégré de VS Code suffit pour pousser sur un dépôt d'équipe privé, sur les trois systèmes.
 
-## 12. Hors périmètre de la version 0
+## 12. Hors périmètre de cette version
 
 - L'agent qui paie, et tout appel à un modèle.
 - Tout réseau autre que les deux de la liste, et tout service hébergé ailleurs que sur la machine.
